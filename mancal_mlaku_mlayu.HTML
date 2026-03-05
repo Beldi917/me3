@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="id">
+<!--
+===================================================================================
+Aplikasi: Mancal, Mlaku, Mlayu (Single Page Application)
+===================================================================================
+
+[PANDUAN MENJALANKAN LOKAL]
+1. Simpan kode ini ke dalam file bernama `index.html`.
+2. Buka file tersebut di browser modern (Chrome, Safari, Firefox, Edge).
+3. Untuk fitur GPS dan Web Crypto berfungsi penuh, file ini idealnya dijalankan via 
+   local web server (contoh: VSCode Live Server, `npx serve`, atau `python -m http.server`). 
+   Jika dibuka langsung via `file://`, beberapa API HTML5 mungkin dibatasi oleh browser.
+
+[CATATAN PWA & PEMISAHAN FILE (CAPACITOR / CORDOVA)]
+Kode ini dirancang modular dalam 1 file. Untuk dibungkus menjadi aplikasi HP di masa depan:
+1. Pisahkan isi tag <style> ke dalam `style.css`.
+2. Pisahkan blok JS berdasar komentar "SECTION" ke dalam folder `js/` (misal: `db.js`, `auth.js`).
+3. Ekstrak string `swScript` dan `manifestJSON` di bagian bawah file ini menjadi 
+   file `sw.js` dan `manifest.json` betulan.
+4. Gunakan Capacitor (`npx cap init`) atau Cordova, arahkan `webDir` ke folder tempat 
+   file-file tersebut berada, lalu build untuk Android/iOS.
+===================================================================================
+-->
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mancal, Mlaku, Mlayu</title>
+    <style>
+        /* =========================================
+           SECTION: CSS - UI & THEME (DARK MODE)
+           ========================================= */
+        :root {
+            --primary: #3b82f6;       /* Blue 500 */
+            --primary-dark: #2563eb;  /* Blue 600 */
+            --secondary: #10b981;     /* Emerald 500 */
+            --danger: #ef4444;        /* Red 500 */
+            --warning: #f59e0b;       /* Amber 500 */
+            --bg-color: #0f172a;      /* Slate 900 */
+            --surface: #1e293b;       /* Slate 800 */
+            --text-main: #f8fafc;     /* Slate 50 */
+            --text-muted: #94a3b8;    /* Slate 400 */
+            --border: #334155;        /* Slate 700 */
+            --nav-height: 65px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        
+        body { background-color: var(--bg-color); color: var(--text-main); -webkit-font-smoothing: antialiased; }
+        
+        /* Layout */
+        #app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        .view { flex: 1; overflow-y: auto; padding: 20px; display: none; padding-bottom: calc(var(--nav-height) + 20px); }
+        .view.active { display: block; animation: fadeIn 0.3s ease; }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Typography & Utilities */
+        h1, h2, h3 { margin-bottom: 15px; }
+        .text-center { text-align: center; }
+        .mt-1 { margin-top: 10px; } .mt-2 { margin-top: 20px; }
+        .mb-1 { margin-bottom: 10px; } .mb-2 { margin-bottom: 20px; }
+        .flex { display: flex; } .flex-col { flex-direction: column; } .gap-1 { gap: 10px; }
+        .justify-between { justify-content: space-between; } .align-center { align-items: center; }
+        .text-muted { color: var(--text-muted); }
+        .text-danger { color: var(--danger); }
+        
+        /* Cards */
+        .card { background: var(--surface); border-radius: 12px; padding: 15px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); border: 1px solid var(--border); }
+        
+        /* Forms & Buttons */
+        input, select { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid var(--border); border-radius: 8px; font-size: 16px; background-color: #0b1120; color: var(--text-main); }
+        input:focus, select:focus { outline: none; border-color: var(--primary); }
+        button { width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: opacity 0.2s, transform 0.1s; }
+        button:active { opacity: 0.8; transform: scale(0.98); }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-secondary { background: var(--secondary); color: white; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-warning { background: var(--warning); color: white; }
+        .btn-outline { background: transparent; border: 2px solid var(--primary); color: var(--primary); }
+        
+        /* Bottom Navigation */
+        #bottom-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; height: var(--nav-height); background: var(--surface); box-shadow: 0 -4px 15px rgba(0,0,0,0.4); display: flex; justify-content: space-around; align-items: center; z-index: 100; border-top: 1px solid var(--border); }
+        .nav-item { display: flex; flex-direction: column; align-items: center; color: var(--text-muted); text-decoration: none; font-size: 12px; width: 20%; padding: 5px 0; transition: color 0.2s; }
+        .nav-item.active { color: var(--primary); font-weight: bold; }
+        .nav-icon { font-size: 20px; margin-bottom: 4px; }
+
+        /* Dashboard & Track Grids */
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .metric-box { background: rgba(0,0,0,0.2); padding: 15px 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border); }
+        .metric-value { font-size: 26px; font-weight: bold; color: var(--primary); }
+        .metric-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
+        
+        /* Canvas */
+        canvas { width: 100%; border-radius: 8px; background: #0b1120; border: 1px solid var(--border); }
+
+        /* Overlays / Modals */
+        .overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.9); color: white; display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; padding: 20px; text-align: center;}
+        .overlay.active { display: flex; }
+        .overlay h2 { color: var(--danger); font-size: 28px; }
+
+        /* Progress Bar */
+        .progress-bg { background: var(--border); height: 10px; border-radius: 5px; overflow: hidden; margin-top: 5px; }
+        .progress-fill { background: var(--secondary); height: 100%; width: 0%; transition: width 0.5s; }
+
+        /* Badges */
+        .badge { display: inline-block; padding: 5px 10px; background: rgba(245, 158, 11, 0.2); color: var(--warning); border: 1px solid var(--warning); border-radius: 20px; font-size: 12px; font-weight: bold; margin: 5px; }
+        
+        /* Admin Table */
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid var(--border); padding: 10px; text-align: left; font-size: 14px; }
+        th { background: rgba(0,0,0,0.2); color: var(--text-muted); }
+        td { background: var(--surface); }
+
+        /* Links */
+        a { color: var(--primary); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+
+    <!-- VIEW: LOGIN -->
+    <div id="view-login" class="view active">
+        <div class="card mt-2">
+            <h2 class="text-center">Mancal, Mlaku, Mlayu</h2>
+            <p class="text-center mb-2">Login ke akun Anda</p>
+            <input type="email" id="login-email" placeholder="Email" required>
+            <input type="password" id="login-password" placeholder="Password" required>
+            <button class="btn-primary" onclick="App.UI.handleLogin()">Login</button>
+            <p class="text-center mt-2 text-muted">Belum punya akun? <a href="#/register">Daftar</a></p>
+            <p class="text-center mt-1 text-muted"><a href="#/admin-login">Login Admin</a></p>
+        </div>
+    </div>
+
+    <!-- VIEW: REGISTER -->
+    <div id="view-register" class="view">
+        <div class="card mt-2">
+            <h2 class="text-center">Daftar Akun Baru</h2>
+            <input type="email" id="reg-email" placeholder="Email" required>
+            <input type="password" id="reg-password" placeholder="Password" required>
+            <input type="number" id="reg-weight" placeholder="Berat Badan (kg) - untuk kalori" required>
+            <button class="btn-secondary" onclick="App.UI.handleRegister()">Daftar</button>
+            <p class="text-center mt-2 text-muted">Sudah punya akun? <a href="#/login">Login</a></p>
+        </div>
+    </div>
+
+    <!-- VIEW: ADMIN LOGIN -->
+    <div id="view-admin-login" class="view">
+        <div class="card mt-2">
+            <h2 class="text-center text-danger">Portal Admin</h2>
+            <p class="text-center mb-2 text-muted">Default: admin@mancal.local / Admin123!</p>
+            <input type="email" id="admin-login-email" placeholder="Email Admin" required>
+            <input type="password" id="admin-login-password" placeholder="Password Admin" required>
+            <button class="btn-danger" onclick="App.UI.handleAdminLogin()">Login Admin</button>
+            <p class="text-center mt-2"><a href="#/login">Kembali ke App</a></p>
+        </div>
+    </div>
+
+    <!-- VIEW: ADMIN PANEL -->
+    <div id="view-admin-panel" class="view">
+        <h2>Dashboard Admin</h2>
+        <button class="btn-outline mb-1" onclick="App.Auth.logout()">Logout Admin</button>
+        <div class="card">
+            <h3>Manajemen Pengguna</h3>
+            <div style="overflow-x: auto;">
+                <table id="admin-users-table">
+                    <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead>
+                    <tbody><!-- Data injected here --></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- VIEW: DASHBOARD -->
+    <div id="view-dashboard" class="view">
+        <h2>Halo, <span id="dash-email">User</span>!</h2>
+        
+        <div class="grid-2 mb-2">
+            <button class="btn-primary" onclick="window.location.hash='#/track'; App.UI.setupActivity('Mancal')">🚴 Mancal (Sepeda)</button>
+            <button class="btn-secondary" onclick="window.location.hash='#/track'; App.UI.setupActivity('Mlaku')">🚶 Mlaku (Jalan)</button>
+            <button class="btn-warning" onclick="window.location.hash='#/track'; App.UI.setupActivity('Mlayu')">🏃 Mlayu (Lari)</button>
+            <button class="btn-outline" onclick="window.location.hash='#/safety'">🆘 Keamanan</button>
+        </div>
+
+        <div class="card">
+            <h3>Ringkasan Minggu Ini</h3>
+            <div class="grid-2 mt-1">
+                <div class="metric-box">
+                    <div class="metric-value" id="dash-week-dist">0.0</div>
+                    <div class="metric-label">Jarak (km)</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-value" id="dash-week-time">0m</div>
+                    <div class="metric-label">Waktu</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="flex justify-between align-center">
+                <h3>Progress & Gamifikasi</h3>
+                <a href="#/gamification" style="font-size: 12px;">Detail</a>
+            </div>
+            <p>Level: <strong id="dash-level">1</strong> (<span id="dash-xp">0</span> XP)</p>
+            <div class="progress-bg"><div class="progress-fill" id="dash-xp-bar"></div></div>
+        </div>
+
+        <button class="btn-outline mt-2" onclick="App.Auth.logout()">Logout</button>
+        <button class="btn-outline mt-1" onclick="App.DB.generateDummyData().then(()=>alert('Data Dummy Dibuat! Refresh page.'))" style="font-size: 12px;">⚙️ Generate Dummy Data</button>
+    </div>
+
+    <!-- VIEW: TRACKING -->
+    <div id="view-track" class="view">
+        <h2 id="track-title">Aktivitas Baru</h2>
+        <div class="card">
+            <canvas id="track-map" height="200"></canvas>
+            <div class="grid-2 mt-1">
+                <div class="metric-box"><div class="metric-value" id="live-dist">0.00</div><div class="metric-label">Jarak (km)</div></div>
+                <div class="metric-box"><div class="metric-value" id="live-time">00:00</div><div class="metric-label">Waktu</div></div>
+                <div class="metric-box"><div class="metric-value" id="live-pace">0:00</div><div class="metric-label" id="lbl-pace">Pace (min/km)</div></div>
+                <div class="metric-box"><div class="metric-value" id="live-cal">0</div><div class="metric-label">Kalori (kcal)</div></div>
+            </div>
+            <p class="text-center text-muted mt-1" style="font-size: 12px;">Akurasi GPS: <span id="live-acc">-</span>m | Elevasi: <span id="live-ele">-</span>m</p>
+        </div>
+
+        <div id="track-controls-pre">
+            <button class="btn-primary mb-1" onclick="App.Track.start()">▶ MULAI AKTIVITAS</button>
+        </div>
+        <div id="track-controls-active" style="display: none;" class="grid-2">
+            <button class="btn-warning" onclick="App.Track.pause()">⏸ PAUSE</button>
+            <button class="btn-danger" onclick="App.Track.finish()">⏹ SELESAI</button>
+        </div>
+        <div id="track-controls-paused" style="display: none;" class="grid-2">
+            <button class="btn-secondary" onclick="App.Track.resume()">▶ RESUME</button>
+            <button class="btn-danger" onclick="App.Track.finish()">⏹ SELESAI</button>
+        </div>
+        <button class="btn-outline mt-1" id="track-cancel-btn" onclick="App.Track.cancel()">Batal</button>
+    </div>
+
+    <!-- VIEW: STATS -->
+    <div id="view-stats" class="view">
+        <h2>Statistik & Analitik</h2>
+        <div class="card">
+            <h3>Personal Records (PR)</h3>
+            <ul id="stats-pr-list" style="margin-left: 20px; font-size: 14px; margin-top: 10px;"></ul>
+        </div>
+        <div class="card">
+            <h3>Grafik Aktivitas (7 Hari)</h3>
+            <canvas id="stats-chart" height="200"></canvas>
+        </div>
+        <div class="card">
+            <h3>Riwayat Terakhir</h3>
+            <div id="stats-history-list"></div>
+        </div>
+    </div>
+
+    <!-- VIEW: ROUTES -->
+    <div id="view-routes" class="view">
+        <h2>Peta & Navigasi</h2>
+        <div class="card">
+            <h3>Route Planner (Loop)</h3>
+            <p class="text-muted" style="font-size: 12px; margin-bottom: 10px;">Buat rute memutar otomatis dari lokasi Anda saat ini.</p>
+            <select id="route-target-dist">
+                <option value="3">Target: 3 km</option>
+                <option value="5">Target: 5 km</option>
+                <option value="10">Target: 10 km</option>
+            </select>
+            <button class="btn-secondary mb-1" onclick="App.Routes.generateRoute()">Buat Rute Rencana</button>
+            <canvas id="route-map" height="250"></canvas>
+            <div id="route-nav-instructions" class="mt-1 p-1" style="background: rgba(59, 130, 246, 0.15); border: 1px solid var(--primary); border-radius: 8px; padding: 10px; display: none;">
+                <strong>Navigasi:</strong> <span id="nav-text">-</span>
+            </div>
+        </div>
+        <div class="card">
+            <h3>Heatmap Lokal</h3>
+            <p class="text-muted" style="font-size: 12px; margin-bottom: 10px;">Area yang sering Anda lewati.</p>
+            <button class="btn-outline mb-1" onclick="App.Routes.drawHeatmap()">Tampilkan Heatmap</button>
+            <canvas id="heatmap-canvas" height="200"></canvas>
+        </div>
+    </div>
+
+    <!-- VIEW: TRAINING -->
+    <div id="view-training" class="view">
+        <h2>Program Latihan</h2>
+        <div class="card">
+            <h3>Virtual Coach</h3>
+            <p id="coach-recommendation" style="font-style: italic; color: var(--primary);">Menganalisis riwayat latihan Anda...</p>
+        </div>
+        <div class="card">
+            <h3>Interval Training Builder</h3>
+            <div class="grid-2 mb-1">
+                <div><label>Kerja (detik)</label><input type="number" id="int-work" value="60"></div>
+                <div><label>Istirahat (detik)</label><input type="number" id="int-rest" value="30"></div>
+            </div>
+            <label>Repetisi</label><input type="number" id="int-reps" value="5">
+            <button class="btn-primary mb-1" onclick="App.Training.startInterval()">Mulai Interval Timer</button>
+            
+            <div id="interval-display" style="display: none; text-align: center; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); padding: 15px; border-radius: 8px;">
+                <h3 id="int-status-text">SIAP</h3>
+                <div style="font-size: 36px; font-weight: bold;" id="int-timer-text">00</div>
+                <p>Rep: <span id="int-rep-text">0/0</span></p>
+                <button class="btn-danger mt-1" onclick="App.Training.stopInterval()">Stop Timer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- VIEW: SAFETY -->
+    <div id="view-safety" class="view">
+        <h2>Fitur Keamanan</h2>
+        <div class="card text-center">
+            <button class="btn-danger" style="height: 100px; font-size: 24px;" onclick="App.Safety.triggerSOS()">🚨 SOS DARURAT</button>
+            <p class="mt-1 text-muted" style="font-size: 12px;">Menekan ini akan menyalin lokasi Anda dan menampilkan layar darurat besar.</p>
+        </div>
+        <div class="card">
+            <h3>Live Tracking (Simulasi Lokal)</h3>
+            <p class="text-muted" style="font-size: 12px; margin-bottom: 10px;">(Peringatan: Mode offline tidak mentransmisikan data ke server. Ini simulasi token share).</p>
+            <button class="btn-secondary mb-1" onclick="App.Safety.generateShareToken()">Buat Link Tracking</button>
+            <input type="text" id="share-token-input" readonly placeholder="Token akan muncul di sini">
+        </div>
+        <div class="card">
+            <h3>Deteksi Jatuh (Fall Detection)</h3>
+            <p style="font-size: 12px;">Heuristik aktif otomatis saat Tracking (Kecepatan turun drastis + tidak bergerak). Gunakan dengan bijak, bukan alat medis.</p>
+        </div>
+    </div>
+
+    <!-- VIEW: GAMIFICATION -->
+    <div id="view-gamification" class="view">
+        <h2>Gamifikasi & Progress</h2>
+        <div class="card text-center">
+            <h3>Level <span id="gamify-level">1</span></h3>
+            <p><span id="gamify-xp">0</span> / <span id="gamify-next-xp">1000</span> XP</p>
+            <div class="progress-bg"><div class="progress-fill" id="gamify-xp-bar"></div></div>
+            <p class="mt-1">🔥 Streak: <strong id="gamify-streak">0</strong> Hari</p>
+        </div>
+        <div class="card">
+            <h3>Badges / Pencapaian</h3>
+            <div id="badges-container">
+                <!-- Badges injected here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTTOM NAVIGATION -->
+    <div id="bottom-nav">
+        <a href="#/dashboard" class="nav-item" data-target="#/dashboard"><div class="nav-icon">🏠</div>Home</a>
+        <a href="#/track" class="nav-item" data-target="#/track"><div class="nav-icon">⏱️</div>Track</a>
+        <a href="#/stats" class="nav-item" data-target="#/stats"><div class="nav-icon">📊</div>Stats</a>
+        <a href="#/routes" class="nav-item" data-target="#/routes"><div class="nav-icon">🗺️</div>Rute</a>
+        <a href="#/training" class="nav-item" data-target="#/training"><div class="nav-icon">💪</div>Latihan</a>
+    </div>
+
+    <!-- OVERLAYS -->
+    <div id="overlay-sos" class="overlay">
+        <h2>🚨 DARURAT 🚨</h2>
+        <p class="mb-2">Jika Anda menemukan ponsel ini, pemiliknya mungkin butuh bantuan.</p>
+        <p>Lokasi Terakhir:</p>
+        <strong id="sos-location" style="font-size: 18px; margin: 10px 0; display: block;">Menunggu lokasi...</strong>
+        <button class="btn-secondary mb-1" onclick="App.Safety.copySOSMessage()">Salin Pesan Darurat</button>
+        <button class="btn-outline" style="color: white; border-color: white;" onclick="App.Safety.closeSOS()">Tutup Layar Ini</button>
+    </div>
+
+    <div id="overlay-fall" class="overlay">
+        <h2>Deteksi Jatuh?</h2>
+        <p class="mb-2">Kami mendeteksi perhentian mendadak. Apakah Anda baik-baik saja?</p>
+        <div style="font-size: 48px; font-weight: bold; margin-bottom: 20px;" id="fall-timer">20</div>
+        <button class="btn-secondary mb-1" onclick="App.Safety.cancelFallAlarm()">SAYA BAIK-BAIK SAJA</button>
+        <button class="btn-danger" onclick="App.Safety.triggerSOS()">BUTUH BANTUAN SEKARANG</button>
+    </div>
+
+</div>
+
+<!-- 
+===================================================================================
+SECTION: JAVASCRIPT LOGIC
+===================================================================================
+-->
+<script>
+const App = (() => {
+    
+    // --- SECTION: UTILS & HELPERS ---
+    const Utils = {
+        generateId: () => Math.random().toString(36).substr(2, 9) + Date.now().toString(36),
+        
+        // Haversine formula to calculate distance between coordinates (in km)
+        calculateDistance: (lat1, lon1, lat2, lon2) => {
+            const R = 6371; // Earth radius in km
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        },
+        
+        // Calculate bearing between two points
+        calculateBearing: (lat1, lon1, lat2, lon2) => {
+            const l1 = lat1 * Math.PI / 180, l2 = lat2 * Math.PI / 180;
+            const dl = (lon2 - lon1) * Math.PI / 180;
+            const y = Math.sin(dl) * Math.cos(l2);
+            const x = Math.cos(l1) * Math.sin(l2) - Math.sin(l1) * Math.cos(l2) * Math.cos(dl);
+            let brng = Math.atan2(y, x) * 180 / Math.PI;
+            return (brng + 360) % 360;
+        },
+
+        formatTime: (seconds) => {
+            const h = Math.floor(seconds / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            const s = Math.floor(seconds % 60);
+            if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        },
+
+        formatPace: (secPerKm) => {
+            if (!secPerKm || !isFinite(secPerKm) || secPerKm > 3600) return "-:--"; // Max 60min/km
+            const m = Math.floor(secPerKm / 60);
+            const s = Math.floor(secPerKm % 60);
+            return `${m}:${s.toString().padStart(2, '0')}`;
+        },
+
+        calculateCalories: (type, weightKg, durationHours) => {
+            let met = type === 'Mlayu' ? 9.8 : (type === 'Mancal' ? 8.0 : 3.8); // Simple METs
+            return Math.round(met * weightKg * durationHours);
+        }
+    };
+
+    // --- SECTION: DB (IndexedDB Wrapper) ---
+    const DB = (() => {
+        const DB_NAME = 'MancalAppDB';
+        const DB_VERSION = 1;
+        let dbInstance = null;
+
+        const init = () => {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('users')) {
+                        db.createObjectStore('users', { keyPath: 'email' });
+                    }
+                    if (!db.objectStoreNames.contains('activities')) {
+                        const actStore = db.createObjectStore('activities', { keyPath: 'id' });
+                        actStore.createIndex('userId', 'userId', { unique: false });
+                    }
+                };
+                request.onsuccess = (e) => { dbInstance = e.target.result; resolve(); };
+                request.onerror = (e) => reject(e.target.error);
+            });
+        };
+
+        const execute = (storeName, mode, callback) => {
+            return new Promise((resolve, reject) => {
+                if (!dbInstance) return reject("DB not init");
+                const tx = dbInstance.transaction(storeName, mode);
+                const store = tx.objectStore(storeName);
+                const req = callback(store);
+                if(req) {
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                } else {
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                }
+            });
+        };
+
+        return {
+            init,
+            putUser: (user) => execute('users', 'readwrite', store => store.put(user)),
+            getUser: (email) => execute('users', 'readonly', store => store.get(email)),
+            getAllUsers: () => execute('users', 'readonly', store => store.getAll()),
+            putActivity: (activity) => execute('activities', 'readwrite', store => store.put(activity)),
+            getActivitiesByUser: (userId) => {
+                return new Promise((resolve, reject) => {
+                    const tx = dbInstance.transaction('activities', 'readonly');
+                    const index = tx.objectStore('activities').index('userId');
+                    const req = index.getAll(userId);
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+            },
+            
+            // Generate dummy data for testing
+            generateDummyData: async () => {
+                const user = Auth.getCurrentUser();
+                if(!user) return;
+                const types = ['Mancal', 'Mlaku', 'Mlayu'];
+                const now = Date.now();
+                for(let i=0; i<10; i++) {
+                    const durSec = 1800 + Math.random() * 3600; // 30-90 mins
+                    const distM = (types[i%3] === 'Mancal' ? 10000 : 3000) + Math.random() * 5000;
+                    await DB.putActivity({
+                        id: Utils.generateId(),
+                        userId: user.email,
+                        type: types[i % 3],
+                        startTime: now - (i * 86400000) - durSec*1000,
+                        endTime: now - (i * 86400000),
+                        durationSec: durSec,
+                        distanceM: distM,
+                        calories: Utils.calculateCalories(types[i%3], user.weight, durSec/3600),
+                        elevationGainM: Math.floor(Math.random()*100),
+                        routePoints: [] // empty for dummy
+                    });
+                }
+                // Trigger gamification update
+                await Gamification.calculateFromHistory();
+            }
+        };
+    })();
+
+    // --- SECTION: AUTH & CRYPTO ---
+    const Auth = (() => {
+        let currentUser = null;
+
+        // Simplified PBKDF2 implementation using Web Crypto API
+        const hashPassword = async (password, saltBuffer) => {
+            const encoder = new TextEncoder();
+            const keyMaterial = await crypto.subtle.importKey(
+                "raw", encoder.encode(password), { name: "PBKDF2" }, false, ["deriveBits", "deriveKey"]
+            );
+            const key = await crypto.subtle.deriveKey(
+                { name: "PBKDF2", salt: saltBuffer, iterations: 100000, hash: "SHA-256" },
+                keyMaterial, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]
+            );
+            const exported = await crypto.subtle.exportKey("raw", key);
+            return btoa(String.fromCharCode(...new Uint8Array(exported)));
+        };
+
+        const initAdmin = async () => {
+            const adminEmail = 'admin@mancal.local';
+            const admin = await DB.getUser(adminEmail);
+            if (!admin) {
+                const salt = crypto.getRandomValues(new Uint8Array(16));
+                const hash = await hashPassword('Admin123!', salt);
+                await DB.putUser({
+                    email: adminEmail,
+                    passwordHash: hash,
+                    salt: btoa(String.fromCharCode(...salt)),
+                    role: 'ADMIN',
+                    active: true,
+                    weight: 70
+                });
+            }
+        };
+
+        return {
+            init: async () => {
+                await DB.init();
+                await initAdmin();
+                
+                // Check Session
+                const sessionEmail = localStorage.getItem('session_email');
+                const sessionToken = localStorage.getItem('session_token');
+                if (sessionEmail && sessionToken) {
+                    const user = await DB.getUser(sessionEmail);
+                    if (user && user.active) {
+                        currentUser = user;
+                        return user.role === 'ADMIN' ? '#/admin-panel' : '#/dashboard';
+                    } else {
+                        localStorage.clear();
+                    }
+                }
+                return null; // Requires login
+            },
+            
+            register: async (email, password, weight) => {
+                const existing = await DB.getUser(email);
+                if (existing) throw new Error("Email sudah terdaftar!");
+                
+                const salt = crypto.getRandomValues(new Uint8Array(16));
+                const hash = await hashPassword(password, salt);
+                
+                const newUser = {
+                    email, passwordHash: hash, salt: btoa(String.fromCharCode(...salt)),
+                    role: 'USER', active: true, weight: parseInt(weight) || 60
+                };
+                await DB.putUser(newUser);
+                return true;
+            },
+
+            login: async (email, password, isAdminLogin = false) => {
+                const user = await DB.getUser(email);
+                if (!user) throw new Error("Email tidak ditemukan");
+                if (!user.active) throw new Error("Akun dinonaktifkan admin");
+                if (isAdminLogin && user.role !== 'ADMIN') throw new Error("Bukan akun admin");
+
+                const saltArray = Uint8Array.from(atob(user.salt), c => c.charCodeAt(0));
+                const hash = await hashPassword(password, saltArray);
+                
+                if (hash === user.passwordHash) {
+                    currentUser = user;
+                    const token = Utils.generateId();
+                    localStorage.setItem('session_email', user.email);
+                    localStorage.setItem('session_token', token);
+                    if(!localStorage.getItem('device_id')) {
+                        localStorage.setItem('device_id', Utils.generateId());
+                    }
+                    return user.role;
+                } else {
+                    throw new Error("Password salah");
+                }
+            },
+
+            logout: () => {
+                currentUser = null;
+                localStorage.removeItem('session_email');
+                localStorage.removeItem('session_token');
+                window.location.hash = '#/login';
+            },
+
+            getCurrentUser: () => currentUser
+        };
+    })();
+
+    // --- SECTION: TRACKING & GPS ---
+    const Track = (() => {
+        let watchId = null;
+        let state = {
+            active: false, paused: false, type: 'Mlayu',
+            startTime: 0, lastTime: 0, durationSec: 0,
+            distanceM: 0, points: [],
+            elevationGain: 0, lastElevation: null,
+            intervalId: null
+        };
+
+        const dom = {
+            dist: () => document.getElementById('live-dist'),
+            time: () => document.getElementById('live-time'),
+            pace: () => document.getElementById('live-pace'),
+            cal: () => document.getElementById('live-cal'),
+            acc: () => document.getElementById('live-acc'),
+            ele: () => document.getElementById('live-ele'),
+            map: () => document.getElementById('track-map')
+        };
+
+        const resetState = () => {
+            state = { active: false, paused: false, type: state.type, startTime: 0, durationSec: 0, distanceM: 0, points: [], elevationGain: 0, lastElevation: null, intervalId: null };
+            updateUI();
+            drawLiveMap();
+        };
+
+        const updateUI = () => {
+            dom().dist().innerText = (state.distanceM / 1000).toFixed(2);
+            dom().time().innerText = Utils.formatTime(state.durationSec);
+            
+            let paceSpeed = "-";
+            if (state.distanceM > 10) { // Calculate after 10m
+                if (state.type === 'Mancal') {
+                    // Speed km/h
+                    paceSpeed = ((state.distanceM / 1000) / (state.durationSec / 3600)).toFixed(1);
+                } else {
+                    // Pace min/km
+                    paceSpeed = Utils.formatPace(state.durationSec / (state.distanceM / 1000));
+                }
+            }
+            dom().pace().innerText = paceSpeed;
+            
+            const user = Auth.getCurrentUser();
+            if(user) dom().cal().innerText = Utils.calculateCalories(state.type, user.weight, state.durationSec / 3600);
+        };
+
+        const timerTick = () => {
+            if (state.active && !state.paused) {
+                state.durationSec++;
+                updateUI();
+            }
+        };
+
+        const onPositionUpdate = (pos) => {
+            if (!state.active || state.paused) return;
+            const coords = pos.coords;
+            
+            // Ignore terrible accuracy
+            if (coords.accuracy > 50) return;
+
+            dom().acc().innerText = Math.round(coords.accuracy);
+            
+            let ele = coords.altitude;
+            if (ele) {
+                dom().ele().innerText = Math.round(ele);
+                if (state.lastElevation !== null && ele > state.lastElevation) {
+                    state.elevationGain += (ele - state.lastElevation);
+                }
+                state.lastElevation = ele;
+            } else {
+                dom().ele().innerText = "N/A";
+            }
+
+            const newPoint = {
+                lat: coords.latitude, lng: coords.longitude,
+                timestamp: pos.timestamp, accuracy: coords.accuracy,
+                alt: coords.altitude, speed: coords.speed
+            };
+
+            // Fall Detection Check
+            Safety.checkFall(newPoint);
+
+            if (state.points.length > 0) {
+                const lastPoint = state.points[state.points.length - 1];
+                const distKm = Utils.calculateDistance(lastPoint.lat, lastPoint.lng, newPoint.lat, newPoint.lng);
+                state.distanceM += distKm * 1000;
+            }
+
+            state.points.push(newPoint);
+            updateUI();
+            drawLiveMap();
+        };
+
+        const onPositionError = (err) => {
+            console.warn("GPS Error:", err);
+            if (err.code === 1) alert("Harap izinkan akses lokasi untuk merekam aktivitas.");
+        };
+
+        const drawLiveMap = () => {
+            const canvas = dom().map();
+            if(!canvas) return;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (state.points.length < 2) {
+                ctx.fillStyle = "#9ca3af";
+                ctx.font = "14px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText("Menunggu pergerakan GPS...", canvas.width/2, canvas.height/2);
+                return;
+            }
+
+            // Simple scaling
+            let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+            state.points.forEach(p => {
+                if(p.lat < minLat) minLat = p.lat; if(p.lat > maxLat) maxLat = p.lat;
+                if(p.lng < minLng) minLng = p.lng; if(p.lng > maxLng) maxLng = p.lng;
+            });
+
+            // Add margin
+            const latDiff = maxLat - minLat === 0 ? 0.001 : maxLat - minLat;
+            const lngDiff = maxLng - minLng === 0 ? 0.001 : maxLng - minLng;
+            minLat -= latDiff*0.1; maxLat += latDiff*0.1;
+            minLng -= lngDiff*0.1; maxLng += lngDiff*0.1;
+
+            const scaleX = canvas.width / (maxLng - minLng);
+            const scaleY = canvas.height / (maxLat - minLat);
+
+            ctx.beginPath();
+            ctx.strokeStyle = "#3b82f6"; /* var(--primary) */
+            ctx.lineWidth = 3;
+            ctx.lineJoin = "round";
+
+            state.points.forEach((p, i) => {
+                const x = (p.lng - minLng) * scaleX;
+                const y = canvas.height - ((p.lat - minLat) * scaleY); // invert Y
+                if(i===0) ctx.moveTo(x,y);
+                else ctx.lineTo(x,y);
+            });
+            ctx.stroke();
+
+            // Draw current pos
+            const lastP = state.points[state.points.length-1];
+            const cx = (lastP.lng - minLng) * scaleX;
+            const cy = canvas.height - ((lastP.lat - minLat) * scaleY);
+            ctx.beginPath();
+            ctx.arc(cx, cy, 6, 0, 2*Math.PI);
+            ctx.fillStyle = "#ef4444"; /* var(--danger) */
+            ctx.fill();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        };
+
+        return {
+            setType: (type) => { state.type = type; },
+            start: () => {
+                if(!navigator.geolocation) return alert("Browser tidak mendukung GPS");
+                resetState();
+                state.active = true;
+                state.startTime = Date.now();
+                state.intervalId = setInterval(timerTick, 1000);
+                watchId = navigator.geolocation.watchPosition(onPositionUpdate, onPositionError, {enableHighAccuracy: true});
+                
+                document.getElementById('track-controls-pre').style.display = 'none';
+                document.getElementById('track-controls-active').style.display = 'grid';
+                document.getElementById('track-cancel-btn').style.display = 'none';
+                Safety.initFallDetection();
+            },
+            pause: () => {
+                state.paused = true;
+                document.getElementById('track-controls-active').style.display = 'none';
+                document.getElementById('track-controls-paused').style.display = 'grid';
+            },
+            resume: () => {
+                state.paused = false;
+                document.getElementById('track-controls-paused').style.display = 'none';
+                document.getElementById('track-controls-active').style.display = 'grid';
+            },
+            finish: async () => {
+                state.active = false;
+                clearInterval(state.intervalId);
+                if(watchId) navigator.geolocation.clearWatch(watchId);
+                
+                if (state.distanceM < 10) {
+                    alert("Aktivitas terlalu pendek untuk disimpan.");
+                } else {
+                    const user = Auth.getCurrentUser();
+                    const avgMetric = state.type === 'Mancal' 
+                        ? ((state.distanceM/1000)/(state.durationSec/3600)) // speed
+                        : (state.durationSec / (state.distanceM/1000)); // pace
+                    
+                    const act = {
+                        id: Utils.generateId(),
+                        userId: user.email,
+                        type: state.type,
+                        startTime: state.startTime,
+                        endTime: Date.now(),
+                        durationSec: state.durationSec,
+                        distanceM: state.distanceM,
+                        avgMetric: avgMetric,
+                        calories: Utils.calculateCalories(state.type, user.weight, state.durationSec/3600),
+                        elevationGainM: Math.round(state.elevationGain),
+                        routePoints: state.points.filter((_,i) => i%5===0) // save every 5th point to save space
+                    };
+                    await DB.putActivity(act);
+                    alert("Aktivitas Berhasil Disimpan!");
+                    Gamification.calculateFromHistory(); // Update level/xp
+                }
+                
+                resetState();
+                document.getElementById('track-controls-pre').style.display = 'block';
+                document.getElementById('track-controls-active').style.display = 'none';
+                document.getElementById('track-controls-paused').style.display = 'none';
+                document.getElementById('track-cancel-btn').style.display = 'block';
+                window.location.hash = '#/dashboard';
+            },
+            cancel: () => {
+                window.location.hash = '#/dashboard';
+            }
+        };
+    })();
+
+    // --- SECTION: ANALYTICS ---
+    const Analytics = (() => {
+        const renderHistory = (activities) => {
+            const container = document.getElementById('stats-history-list');
+            if (!activities.length) return container.innerHTML = "<p class='text-muted'>Belum ada riwayat aktivitas.</p>";
+            
+            // Sort desc
+            activities.sort((a,b) => b.startTime - a.startTime);
+            
+            let html = "";
+            activities.slice(0, 10).forEach(act => {
+                const date = new Date(act.startTime).toLocaleDateString('id-ID', {weekday:'short', day:'numeric', month:'short'});
+                const icon = act.type === 'Mancal' ? '🚴' : (act.type === 'Mlayu' ? '🏃' : '🚶');
+                let metric = act.type === 'Mancal' ? `${act.avgMetric.toFixed(1)} km/h` : `${Utils.formatPace(act.avgMetric)} /km`;
+                html += `
+                    <div style="border-bottom: 1px solid var(--border); padding: 10px 0;">
+                        <div class="flex justify-between">
+                            <strong>${icon} ${act.type}</strong>
+                            <span class="text-muted" style="font-size: 12px;">${date}</span>
+                        </div>
+                        <div class="flex justify-between mt-1 text-muted" style="font-size: 14px;">
+                            <span>${(act.distanceM/1000).toFixed(2)} km</span>
+                            <span>${Utils.formatTime(act.durationSec)}</span>
+                            <span>${metric}</span>
+                        </div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        };
+
+        const drawChart = (activities) => {
+            const canvas = document.getElementById('stats-chart');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+
+            if(activities.length === 0) return;
+
+            // Group by last 7 days
+            const last7Days = [];
+            for(let i=6; i>=0; i--) {
+                const d = new Date();
+                d.setDate(d.getDate() - i);
+                last7Days.push({ date: d.toISOString().split('T')[0], dist: 0 });
+            }
+
+            activities.forEach(act => {
+                const dStr = new Date(act.startTime).toISOString().split('T')[0];
+                const dayObj = last7Days.find(d => d.date === dStr);
+                if(dayObj) dayObj.dist += act.distanceM;
+            });
+
+            const maxDist = Math.max(...last7Days.map(d => d.dist), 1000); // min 1km scale
+            
+            const padding = 20;
+            const w = canvas.width - padding*2;
+            const h = canvas.height - padding*2;
+            const barW = w / 7 - 10;
+
+            // Draw bars
+            last7Days.forEach((day, i) => {
+                const barH = (day.dist / maxDist) * h;
+                const x = padding + i * (w/7) + 5;
+                const y = canvas.height - padding - barH;
+                
+                ctx.fillStyle = "var(--primary)";
+                ctx.fillRect(x, y, barW, barH);
+                
+                // Labels
+                ctx.fillStyle = "var(--text-muted)";
+                ctx.font = "10px Arial";
+                ctx.textAlign = "center";
+                const dayLabel = new Date(day.date).toLocaleDateString('id-ID', {weekday:'narrow'});
+                ctx.fillText(dayLabel, x + barW/2, canvas.height - 5);
+            });
+        };
+
+        const renderPRs = (activities) => {
+            const prs = {
+                longestDist: 0,
+                longestTime: 0,
+                bestPaceRun: Infinity
+            };
+
+            activities.forEach(act => {
+                if(act.distanceM > prs.longestDist) prs.longestDist = act.distanceM;
+                if(act.durationSec > prs.longestTime) prs.longestTime = act.durationSec;
+                if(act.type === 'Mlayu' && act.distanceM >= 1000) {
+                    const pace = act.durationSec / (act.distanceM/1000);
+                    if(pace < prs.bestPaceRun) prs.bestPaceRun = pace;
+                }
+            });
+
+            const ul = document.getElementById('stats-pr-list');
+            ul.innerHTML = `
+                <li>Jarak Terjauh: <strong>${(prs.longestDist/1000).toFixed(2)} km</strong></li>
+                <li>Durasi Terlama: <strong>${Utils.formatTime(prs.longestTime)}</strong></li>
+                <li>Pace Lari Terbaik: <strong>${prs.bestPaceRun === Infinity ? '-' : Utils.formatPace(prs.bestPaceRun)} /km</strong></li>
+            `;
+        };
+
+        return {
+            load: async () => {
+                const user = Auth.getCurrentUser();
+                if(!user) return;
+                const acts = await DB.getActivitiesByUser(user.email);
+                renderHistory(acts);
+                drawChart(acts);
+                renderPRs(acts);
+            }
+        };
+    })();
+
+    // --- SECTION: ROUTES & MAP ---
+    const Routes = (() => {
+        let lastKnownPos = null;
+
+        const drawLocalMap = (canvasId, waypoints, highlightIdx = -1) => {
+            const canvas = document.getElementById(canvasId);
+            if(!canvas || !waypoints || waypoints.length === 0) return;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+
+            let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+            waypoints.forEach(p => {
+                if(p.lat < minLat) minLat = p.lat; if(p.lat > maxLat) maxLat = p.lat;
+                if(p.lng < minLng) minLng = p.lng; if(p.lng > maxLng) maxLng = p.lng;
+            });
+            const latDiff = maxLat - minLat === 0 ? 0.01 : maxLat - minLat;
+            const lngDiff = maxLng - minLng === 0 ? 0.01 : maxLng - minLng;
+            minLat -= latDiff*0.2; maxLat += latDiff*0.2;
+            minLng -= lngDiff*0.2; maxLng += lngDiff*0.2;
+            const scaleX = canvas.width / (maxLng - minLng);
+            const scaleY = canvas.height / (maxLat - minLat);
+
+            // Draw Line
+            ctx.beginPath();
+            ctx.strokeStyle = "#10b981"; /* var(--secondary) */
+            ctx.lineWidth = 3;
+            ctx.lineJoin = "round";
+            waypoints.forEach((p, i) => {
+                const x = (p.lng - minLng) * scaleX;
+                const y = canvas.height - ((p.lat - minLat) * scaleY);
+                if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+            });
+            ctx.stroke();
+
+            // Draw Points
+            waypoints.forEach((p, i) => {
+                const x = (p.lng - minLng) * scaleX;
+                const y = canvas.height - ((p.lat - minLat) * scaleY);
+                ctx.beginPath();
+                ctx.arc(x, y, i === highlightIdx ? 8 : 4, 0, 2*Math.PI);
+                ctx.fillStyle = i===0 ? "#3b82f6" : (i===waypoints.length-1 ? "#ef4444" : "#f8fafc");
+                ctx.fill();
+                ctx.strokeStyle = "#1e293b"; /* Darker stroke to blend with map */
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            });
+        };
+
+        return {
+            init: () => {
+                if(navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(pos => {
+                        lastKnownPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                    });
+                }
+            },
+            generateRoute: () => {
+                if(!lastKnownPos) return alert("Menunggu lokasi GPS...");
+                const targetKm = parseFloat(document.getElementById('route-target-dist').value);
+                
+                // Create a simple loop: North -> East -> South -> West
+                // 1 deg Lat approx 111km.
+                const sideKm = targetKm / 4;
+                const degOffsetLat = sideKm / 111;
+                const degOffsetLng = sideKm / (111 * Math.cos(lastKnownPos.lat * Math.PI / 180));
+
+                const wp1 = lastKnownPos;
+                const wp2 = { lat: wp1.lat + degOffsetLat, lng: wp1.lng }; // North
+                const wp3 = { lat: wp2.lat, lng: wp2.lng + degOffsetLng }; // East
+                const wp4 = { lat: wp1.lat, lng: wp3.lng }; // South
+                const wp5 = wp1; // Back
+
+                const routePoints = [wp1, wp2, wp3, wp4, wp5];
+                drawLocalMap('route-map', routePoints);
+
+                // Setup Navigation Instruction demo
+                const navBox = document.getElementById('route-nav-instructions');
+                navBox.style.display = 'block';
+                document.getElementById('nav-text').innerText = `Mulai berjalan ke arah Utara selama ~${sideKm.toFixed(1)}km.`;
+            },
+            drawHeatmap: async () => {
+                const user = Auth.getCurrentUser();
+                if(!user) return;
+                const acts = await DB.getActivitiesByUser(user.email);
+                let allPoints = [];
+                acts.forEach(a => { if(a.routePoints) allPoints = allPoints.concat(a.routePoints); });
+                
+                const canvas = document.getElementById('heatmap-canvas');
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = "#0b1120"; // Match dark mode canvas background
+                ctx.fillRect(0,0,canvas.width,canvas.height);
+
+                if(allPoints.length === 0) {
+                    ctx.fillStyle = "white"; ctx.fillText("Data tidak cukup.", 10, 20);
+                    return;
+                }
+
+                let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+                allPoints.forEach(p => {
+                    if(p.lat < minLat) minLat = p.lat; if(p.lat > maxLat) maxLat = p.lat;
+                    if(p.lng < minLng) minLng = p.lng; if(p.lng > maxLng) maxLng = p.lng;
+                });
+                const scaleX = canvas.width / (maxLng - minLng || 0.01);
+                const scaleY = canvas.height / (maxLat - minLat || 0.01);
+
+                ctx.globalAlpha = 0.1; // Make overlapping points brighter
+                ctx.fillStyle = "#ef4444"; // red hue
+                allPoints.forEach(p => {
+                    const x = (p.lng - minLng) * scaleX;
+                    const y = canvas.height - ((p.lat - minLat) * scaleY);
+                    ctx.beginPath();
+                    ctx.arc(x, y, 5, 0, 2*Math.PI);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1.0;
+            }
+        };
+    })();
+
+    // --- SECTION: TRAINING ---
+    const Training = (() => {
+        let intTimer = null;
+        let intState = { work: 0, rest: 0, reps: 0, currentRep: 1, isWork: true, timeLeft: 0 };
+        const audioCtx = window.AudioContext || window.webkitAudioContext ? new (window.AudioContext || window.webkitAudioContext)() : null;
+
+        const beep = (freq, duration) => {
+            if(!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.start();
+            gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + duration);
+            osc.stop(audioCtx.currentTime + duration);
+        };
+
+        const updateIntUI = () => {
+            document.getElementById('int-timer-text').innerText = intState.timeLeft;
+            document.getElementById('int-rep-text').innerText = `${intState.currentRep}/${intState.reps}`;
+            const statusEl = document.getElementById('int-status-text');
+            if (intState.isWork) {
+                statusEl.innerText = "KERJA!";
+                statusEl.style.color = "var(--danger)";
+            } else {
+                statusEl.innerText = "ISTIRAHAT";
+                statusEl.style.color = "var(--secondary)";
+            }
+        };
+
+        const tick = () => {
+            intState.timeLeft--;
+            if(intState.timeLeft <= 3 && intState.timeLeft > 0) beep(400, 0.2); // warning beeps
+            
+            if (intState.timeLeft <= 0) {
+                if (intState.isWork) {
+                    beep(800, 0.5);
+                    if("vibrate" in navigator) navigator.vibrate([200, 100, 200]);
+                    intState.isWork = false;
+                    intState.timeLeft = intState.rest;
+                } else {
+                    intState.currentRep++;
+                    if (intState.currentRep > intState.reps) {
+                        Training.stopInterval();
+                        alert("Latihan Interval Selesai!");
+                        return;
+                    }
+                    beep(1200, 0.5);
+                    if("vibrate" in navigator) navigator.vibrate([500]);
+                    intState.isWork = true;
+                    intState.timeLeft = intState.work;
+                }
+            }
+            updateIntUI();
+        };
+
+        return {
+            analyzeCoach: async () => {
+                const user = Auth.getCurrentUser();
+                if(!user) return;
+                const acts = await DB.getActivitiesByUser(user.email);
+                const recent = acts.filter(a => (Date.now() - a.startTime) < 7*86400000);
+                const txt = document.getElementById('coach-recommendation');
+                
+                if (recent.length === 0) {
+                    txt.innerText = "Ayo mulai aktivitas pertama Anda minggu ini. Coba jalan santai 20 menit.";
+                } else if (recent.length > 4) {
+                    txt.innerText = "Anda sangat aktif! Pastikan ambil hari istirahat (Recovery Day) untuk mencegah cedera.";
+                } else {
+                    txt.innerText = "Bagus! Pertahankan konsistensi. Coba tambahkan variasi lari interval besok.";
+                }
+            },
+            startInterval: () => {
+                intState.work = parseInt(document.getElementById('int-work').value);
+                intState.rest = parseInt(document.getElementById('int-rest').value);
+                intState.reps = parseInt(document.getElementById('int-reps').value);
+                intState.currentRep = 1;
+                intState.isWork = true;
+                intState.timeLeft = intState.work;
+                
+                document.getElementById('interval-display').style.display = 'block';
+                updateIntUI();
+                beep(1200, 0.5); // start beep
+                if(intTimer) clearInterval(intTimer);
+                intTimer = setInterval(tick, 1000);
+            },
+            stopInterval: () => {
+                if(intTimer) clearInterval(intTimer);
+                document.getElementById('interval-display').style.display = 'none';
+            }
+        };
+    })();
+
+    // --- SECTION: SAFETY ---
+    const Safety = (() => {
+        let lastSpeed = 0;
+        let stationaryTicks = 0;
+        let fallAlarmTimer = null;
+        let fallTimeoutCount = 20;
+
+        return {
+            generateShareToken: () => {
+                const token = "LIVE-" + Utils.generateId().toUpperCase();
+                document.getElementById('share-token-input').value = token;
+            },
+            triggerSOS: () => {
+                const overlay = document.getElementById('overlay-sos');
+                overlay.style.display = 'flex';
+                const locEl = document.getElementById('sos-location');
+                if(navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        pos => locEl.innerText = `Lat: ${pos.coords.latitude.toFixed(5)}\nLng: ${pos.coords.longitude.toFixed(5)}`,
+                        err => locEl.innerText = "Lokasi tidak dapat diakses."
+                    );
+                }
+                Safety.cancelFallAlarm(); // stop fall loop if active
+            },
+            closeSOS: () => document.getElementById('overlay-sos').style.display = 'none',
+            copySOSMessage: () => {
+                const loc = document.getElementById('sos-location').innerText;
+                const msg = `DARURAT! Saya butuh bantuan. Lokasi terakhir saya: ${loc}`;
+                navigator.clipboard.writeText(msg).then(() => alert("Pesan tersalin ke clipboard. Segera paste ke WA/SMS."));
+            },
+            initFallDetection: () => {
+                lastSpeed = 0; stationaryTicks = 0;
+            },
+            checkFall: (point) => {
+                const currentSpeed = point.speed || 0; // m/s
+                // Heuristic: Drop from > 3m/s (cycling/fast run) to ~0, and stays 0 for a while
+                if (lastSpeed > 3 && currentSpeed < 0.5 && point.accuracy < 20) {
+                    stationaryTicks++;
+                } else if (currentSpeed > 1) {
+                    stationaryTicks = 0; // reset
+                }
+
+                if (stationaryTicks > 10) { // approx 10 seconds not moving after sudden stop
+                    stationaryTicks = 0; // prevent multiple triggers
+                    Safety.showFallPrompt();
+                }
+                lastSpeed = currentSpeed;
+            },
+            showFallPrompt: () => {
+                document.getElementById('overlay-fall').style.display = 'flex';
+                fallTimeoutCount = 20;
+                document.getElementById('fall-timer').innerText = fallTimeoutCount;
+                if(fallAlarmTimer) clearInterval(fallAlarmTimer);
+                
+                // Beep loud
+                if(window.AudioContext) {
+                    const actx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = actx.createOscillator(); osc.connect(actx.destination); osc.start();
+                    setTimeout(()=>osc.stop(), 2000);
+                }
+                if("vibrate" in navigator) navigator.vibrate([500, 500, 500, 500]);
+
+                fallAlarmTimer = setInterval(() => {
+                    fallTimeoutCount--;
+                    document.getElementById('fall-timer').innerText = fallTimeoutCount;
+                    if(fallTimeoutCount <= 0) {
+                        Safety.cancelFallAlarm();
+                        Safety.triggerSOS();
+                    }
+                }, 1000);
+            },
+            cancelFallAlarm: () => {
+                if(fallAlarmTimer) clearInterval(fallAlarmTimer);
+                document.getElementById('overlay-fall').style.display = 'none';
+            }
+        };
+    })();
+
+    // --- SECTION: GAMIFICATION ---
+    const Gamification = (() => {
+        const calculateLevel = (xp) => {
+            let level = 1, threshold = 1000;
+            while(xp >= threshold) { level++; threshold += (1000 * level); }
+            return { level, nextXp: threshold };
+        };
+
+        const renderBadges = (acts) => {
+            const container = document.getElementById('badges-container');
+            let badges = [];
+            if(acts.length > 0) badges.push("🎖️ First Activity");
+            
+            let totalDist = acts.reduce((sum, a) => sum + a.distanceM, 0);
+            if(totalDist >= 10000) badges.push("🥉 10K Club");
+            if(totalDist >= 50000) badges.push("🥈 50K Explorer");
+            if(totalDist >= 100000) badges.push("🥇 100K Master");
+
+            if(acts.some(a => a.type === 'Mlayu' && a.distanceM >= 5000)) badges.push("🏃 5K Runner");
+            if(acts.some(a => a.type === 'Mancal' && a.distanceM >= 20000)) badges.push("🚴 20K Cyclist");
+
+            if(badges.length === 0) container.innerHTML = "<p class='text-muted'>Belum ada badge.</p>";
+            else container.innerHTML = badges.map(b => `<span class="badge">${b}</span>`).join('');
+        };
+
+        return {
+            calculateFromHistory: async () => {
+                const user = Auth.getCurrentUser();
+                if(!user) return;
+                const acts = await DB.getActivitiesByUser(user.email);
+                
+                let xp = 0;
+                let weekDist = 0, weekTime = 0;
+                const now = Date.now();
+                
+                acts.forEach(a => {
+                    xp += Math.round((a.distanceM/1000) * 100 + (a.durationSec/60) * 5); // Formula XP
+                    if (now - a.startTime < 7 * 86400000) {
+                        weekDist += a.distanceM;
+                        weekTime += a.durationSec;
+                    }
+                });
+
+                // Update UI Dash
+                document.getElementById('dash-week-dist').innerText = (weekDist/1000).toFixed(1);
+                document.getElementById('dash-week-time').innerText = Utils.formatTime(weekTime);
+
+                const lvlInfo = calculateLevel(xp);
+                document.getElementById('dash-level').innerText = lvlInfo.level;
+                document.getElementById('dash-xp').innerText = xp;
+                document.getElementById('gamify-level').innerText = lvlInfo.level;
+                document.getElementById('gamify-xp').innerText = xp;
+                document.getElementById('gamify-next-xp').innerText = lvlInfo.nextXp;
+                
+                const pct = (xp / lvlInfo.nextXp) * 100;
+                document.getElementById('dash-xp-bar').style.width = `${pct}%`;
+                document.getElementById('gamify-xp-bar').style.width = `${pct}%`;
+
+                renderBadges(acts);
+                
+                // Simple Streak logic (rough estimation based on unique days)
+                const days = new Set(acts.map(a => new Date(a.startTime).toDateString()));
+                document.getElementById('gamify-streak').innerText = days.size; 
+            }
+        };
+    })();
+
+    // --- SECTION: UI & ROUTER ---
+    const UI = (() => {
+        const switchView = (hash) => {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            
+            // Map hashes to view IDs
+            const routeMap = {
+                '#/login': 'view-login', '#/register': 'view-register', '#/admin-login': 'view-admin-login',
+                '#/dashboard': 'view-dashboard', '#/track': 'view-track', '#/stats': 'view-stats',
+                '#/routes': 'view-routes', '#/training': 'view-training', '#/safety': 'view-safety',
+                '#/gamification': 'view-gamification', '#/admin-panel': 'view-admin-panel'
+            };
+
+            const viewId = routeMap[hash] || 'view-login';
+            const viewEl = document.getElementById(viewId);
+            if(viewEl) viewEl.classList.add('active');
+
+            // Bottom Nav Visibility
+            const hideNavRoutes = ['#/login', '#/register', '#/admin-login', '#/admin-panel'];
+            const nav = document.getElementById('bottom-nav');
+            if (hideNavRoutes.includes(hash)) {
+                nav.style.display = 'none';
+            } else {
+                nav.style.display = 'flex';
+                const activeNav = document.querySelector(`.nav-item[data-target="${hash}"]`);
+                if(activeNav) activeNav.classList.add('active');
+            }
+
+            // View specific logic
+            if (hash === '#/dashboard') {
+                document.getElementById('dash-email').innerText = Auth.getCurrentUser().email.split('@')[0];
+                Gamification.calculateFromHistory();
+            }
+            if (hash === '#/stats') Analytics.load();
+            if (hash === '#/training') Training.analyzeCoach();
+            if (hash === '#/routes') Routes.init();
+            if (hash === '#/admin-panel') UI.loadAdminPanel();
+        };
+
+        const initRouter = async () => {
+            window.addEventListener('hashchange', async () => {
+                const user = Auth.getCurrentUser();
+                let hash = window.location.hash || '#/login';
+                
+                // Route Guards
+                const publicRoutes = ['#/login', '#/register', '#/admin-login'];
+                if (!user && !publicRoutes.includes(hash)) hash = '#/login';
+                if (user && user.role === 'USER' && hash === '#/admin-panel') hash = '#/dashboard';
+                if (user && user.role === 'ADMIN' && hash !== '#/admin-panel') hash = '#/admin-panel';
+
+                window.location.hash = hash;
+                switchView(hash);
+            });
+            
+            // Trigger initial route
+            const initialRoute = await Auth.init() || '#/login';
+            window.location.hash = initialRoute;
+            switchView(initialRoute);
+        };
+
+        return {
+            init: () => {
+                initRouter();
+            },
+            handleLogin: async () => {
+                const e = document.getElementById('login-email').value;
+                const p = document.getElementById('login-password').value;
+                try {
+                    const role = await Auth.login(e, p, false);
+                    window.location.hash = role === 'ADMIN' ? '#/admin-panel' : '#/dashboard';
+                } catch (err) { alert("Login Gagal: " + err.message); }
+            },
+            handleRegister: async () => {
+                const e = document.getElementById('reg-email').value;
+                const p = document.getElementById('reg-password').value;
+                const w = document.getElementById('reg-weight').value;
+                if(!e || !p || !w) return alert("Isi semua field!");
+                try {
+                    await Auth.register(e, p, w);
+                    alert("Registrasi Berhasil! Silakan Login.");
+                    window.location.hash = '#/login';
+                } catch (err) { alert("Error: " + err.message); }
+            },
+            handleAdminLogin: async () => {
+                const e = document.getElementById('admin-login-email').value;
+                const p = document.getElementById('admin-login-password').value;
+                try {
+                    await Auth.login(e, p, true);
+                    window.location.hash = '#/admin-panel';
+                } catch (err) { alert("Login Admin Gagal: " + err.message); }
+            },
+            setupActivity: (type) => {
+                Track.setType(type);
+                document.getElementById('track-title').innerText = `Aktivitas Baru: ${type}`;
+                document.getElementById('lbl-pace').innerText = type === 'Mancal' ? 'Speed (km/h)' : 'Pace (min/km)';
+            },
+            loadAdminPanel: async () => {
+                const users = await DB.getAllUsers();
+                const tbody = document.querySelector('#admin-users-table tbody');
+                tbody.innerHTML = '';
+                users.forEach(u => {
+                    if(u.role === 'ADMIN') return; // Hide admin from list
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>${u.email}</td>
+                        <td>${u.role}</td>
+                        <td style="color:${u.active?'green':'red'}">${u.active ? 'Aktif' : 'Nonaktif'}</td>
+                        <td>
+                            <button class="btn-outline" style="padding: 5px; font-size: 12px; border-color: ${u.active?'var(--danger)':'var(--secondary)'}; color: ${u.active?'var(--danger)':'var(--secondary)'};" onclick="App.UI.toggleUserStatus('${u.email}', ${!u.active})">
+                                ${u.active ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            },
+            toggleUserStatus: async (email, newStatus) => {
+                const u = await DB.getUser(email);
+                if(u) {
+                    u.active = newStatus;
+                    await DB.putUser(u);
+                    UI.loadAdminPanel();
+                }
+            }
+        };
+    })();
+
+    return { DB, Auth, Track, Routes, Training, Safety, Gamification, UI, init: UI.init };
+})();
+
+// Bootstrap App
+document.addEventListener('DOMContentLoaded', () => App.init());
+
+// --- SECTION: PWA / SERVICE WORKER (MINIMAL) ---
+/* Pemisahan File Service Worker:
+    Untuk deploy asli, simpan string swScript di bawah ini ke dalam file `sw.js` di root folder.
+    Lalu sertakan manifest.json. Karena ini single file, kita gunakan Blob API untuk meregistrasi SW.
+*/
+const swScript = `
+    const CACHE_NAME = 'mancal-v1';
+    self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE_NAME)); });
+    self.addEventListener('fetch', (e) => {
+        e.respondWith(caches.match(e.request).then(res => res || fetch(e.request)));
+    });
+`;
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        const blob = new Blob([swScript], {type: 'application/javascript'});
+        navigator.serviceWorker.register(URL.createObjectURL(blob))
+            .catch(err => console.log('SW Reg Failed (Normal if file://):', err));
+    });
+}
+</script>
+</body>
+</html>
